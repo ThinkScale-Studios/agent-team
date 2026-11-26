@@ -1,0 +1,25 @@
+{
+  "root": "~/Documents/code",
+  "tools": [
+    { "command": "git", "winget": "Git.Git" },
+    { "command": "gh", "winget": "GitHub.cli" },
+    { "command": "node", "winget": "OpenJS.NodeJS.LTS" },
+    { "command": "claude", "script": "https://claude.ai/install.ps1" },
+    { "command": "herdr", "script": "https://herdr.dev/install.ps1" }
+  ],
+  "githubScopes": [],
+  "repos": [
+    { "clone": "your-org/your-repo", "folder": "your-repo" }
+  ],
+  "worktrees": [
+    { "repo": "your-repo", "folder": "your-repo-dev" }
+  ],
+  "docker": false,
+  "dotnetSecrets": [],
+  "run": [],
+  "plugins": null,
+  "agents": [
+    { "name": "developer", "folder": "your-repo-dev", "args": ["-n", "developer", "--model", "sonnet"] },
+    { "name": "reviewer", "folder": "your-repo", "args": ["-n", "reviewer", "--model", "opus", "--disallowedTools", "Edit", "Write", "NotebookEdit"] }
+  ]
+}
