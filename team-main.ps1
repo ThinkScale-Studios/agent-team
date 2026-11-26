@@ -257,7 +257,6 @@ if ($agents -and -not (Test-Command herdr)) {
         else { Start-Sleep -Seconds 3 }
     }
     $used = @()
-    $splits = 0
     foreach ($agent in $agents) {
         $name = $agent.name
         if ($panes -and (Get-Agents | Where-Object { $_.name -eq $name })) { Write-Host "  $name is already running"; continue }
@@ -267,16 +266,21 @@ if ($agents -and -not (Test-Command herdr)) {
         if (-not (Test-Path -LiteralPath $folder)) { Add-Problem "${name}: folder $($agent.folder) not found."; continue }
         $panes = Get-Panes
         $free = @($panes | Where-Object { -not $_.agent -and $used -notcontains $_.pane_id })
-        # A free pane already in the agent's folder, then one in the root folder, else a new split
+        # Each agent gets its own tab, named after it.
+        # A free pane already in the agent's folder, then one in the root folder, else a new tab
         $pane = $free | Where-Object { $_.cwd.TrimEnd('\') -eq $folder } | Select-Object -First 1
         if (-not $pane) { $pane = $free | Where-Object { $_.cwd.TrimEnd('\') -eq $root } | Select-Object -First 1 }
-        if ($pane) { $id = $pane.pane_id }
-        else {
-            $direction = @('right', 'down')[$splits % 2]
-            $splits++
-            $result = herdr pane split $panes[-1].pane_id --direction $direction --cwd $folder --no-focus
-            $id = ($result | ConvertFrom-Json).result.pane.pane_id
-            if (-not $id) { Add-Problem "${name}: could not create a pane."; continue }
+        if ($pane) {
+            $id = $pane.pane_id
+            if (@($panes | Where-Object { $_.tab_id -eq $pane.tab_id }).Count -gt 1) {
+                herdr pane move $id --new-tab --label $name --no-focus | Out-Null
+            } else {
+                herdr tab rename $pane.tab_id $name | Out-Null
+            }
+        } else {
+            $result = herdr tab create --workspace $panes[0].workspace_id --cwd $folder --label $name --no-focus
+            $id = ($result | ConvertFrom-Json).result.root_pane.pane_id
+            if (-not $id) { Add-Problem "${name}: could not create a tab."; continue }
             Start-Sleep -Seconds 3
         }
         $used += $id
