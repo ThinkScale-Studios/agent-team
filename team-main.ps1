@@ -242,6 +242,14 @@ function Get-Panes {
     @(($json | ConvertFrom-Json).result.panes)
 }
 function Get-Agents { @((herdr agent list | ConvertFrom-Json).result.agents) }
+# $false only when the pane's Claude process is visibly missing some of the configured arguments,
+# which happens when herdr restores a session after a restart (it passes only --resume)
+function Test-AgentSettings($paneId, $arguments) {
+    $info = (herdr pane process-info --pane $paneId | ConvertFrom-Json).result.process_info
+    $process = @($info.foreground_processes | Where-Object { $_.name -match '^claude' }) | Select-Object -First 1
+    if (-not $process) { return $true }
+    -not @($arguments | Where-Object { $process.argv -cnotcontains $_ })
+}
 
 if ($agents -and -not (Test-Command herdr)) {
     Write-Section 'Agents'
@@ -254,21 +262,41 @@ if ($agents -and -not (Test-Command herdr)) {
         Start-Process powershell.exe -ArgumentList '-NoExit', '-Command', "`"Set-Location -LiteralPath '$quotedRoot'; herdr`""
         for ($i = 0; $i -lt 30 -and -not $panes; $i++) { Start-Sleep -Seconds 2; $panes = Get-Panes }
         if (-not $panes) { Add-Problem 'herdr did not start. Run "herdr" yourself, then run "team" again.' }
-        else { Start-Sleep -Seconds 3 }
+        # Give herdr time to restore earlier sessions before looking at them
+        else { Start-Sleep -Seconds 15 }
     }
     $used = @()
     foreach ($agent in $agents) {
         $name = $agent.name
-        if ($panes -and (Get-Agents | Where-Object { $_.name -eq $name })) { Write-Host "  $name is already running"; continue }
-        if (-not (Test-Apply "start $name in $($agent.folder)")) { continue }
-        if (-not $panes) { continue }
         $folder = Join-Path $root $agent.folder
+        $arguments = @($agent.args | Where-Object { $_ })
+        $running = if ($panes) { Get-Agents | Where-Object { $_.name -eq $name } | Select-Object -First 1 }
+        $session = $null
+        if ($running) {
+            if (Test-AgentSettings $running.pane_id $arguments) { Write-Host "  $name is already running"; continue }
+            if (@('idle', 'done') -notcontains $running.agent_status) {
+                Add-Problem "${name}: running without its configured settings, but it is busy. Run 'team' again when it is idle."
+                continue
+            }
+            if (-not (Test-Apply "restart $name with its configured settings, keeping its conversation")) { continue }
+            $session = $running.agent_session.value
+            herdr agent prompt $name '/exit' | Out-Null
+            for ($i = 0; $i -lt 15; $i++) {
+                Start-Sleep -Seconds 2
+                if (-not (Get-Agents | Where-Object { $_.name -eq $name })) { break }
+            }
+            if (Get-Agents | Where-Object { $_.name -eq $name }) { Add-Problem "${name}: did not exit. Type /exit in its tab, then run 'team' again."; continue }
+        } elseif (-not (Test-Apply "start $name in $($agent.folder)")) { continue }
+        if (-not $panes) { continue }
         if (-not (Test-Path -LiteralPath $folder)) { Add-Problem "${name}: folder $($agent.folder) not found."; continue }
         $panes = Get-Panes
         $free = @($panes | Where-Object { -not $_.agent -and $used -notcontains $_.pane_id })
         # Each agent gets its own tab, named after it.
-        # A free pane already in the agent's folder, then one in the root folder, else a new tab
-        $pane = $free | Where-Object { $_.cwd.TrimEnd('\') -eq $folder } | Select-Object -First 1
+        # A restarted agent keeps its pane. Otherwise: a free pane already in the agent's folder,
+        # then one in the root folder, else a new tab
+        $pane = $null
+        if ($running) { $pane = $panes | Where-Object { $_.pane_id -eq $running.pane_id } | Select-Object -First 1 }
+        if (-not $pane) { $pane = $free | Where-Object { $_.cwd.TrimEnd('\') -eq $folder } | Select-Object -First 1 }
         if (-not $pane) { $pane = $free | Where-Object { $_.cwd.TrimEnd('\') -eq $root } | Select-Object -First 1 }
         if ($pane) {
             $id = $pane.pane_id
@@ -291,7 +319,10 @@ if ($agents -and -not (Test-Command herdr)) {
             }
         }
         Start-Sleep -Seconds 2
-        $arguments = @($agent.args | Where-Object { $_ })
+        # Resume only a conversation that was actually saved; an unused session has none
+        if ($session -and (Test-Path (Join-Path $HOME ".claude\projects\*\$session.jsonl"))) {
+            $arguments = @('--resume', $session) + $arguments
+        }
         $reply = herdr agent start $name --kind claude --pane $id --timeout 90000 -- @arguments
         if ("$reply" -notmatch 'agent_started') { Add-Problem "${name}: did not start. Look at its pane; it may be asking you to sign in or trust the folder." }
     }

@@ -33,7 +33,7 @@ The first run creates `%USERPROFILE%\.team.json` from the example and opens it. 
 | `dotnetSecrets` | `project` and `values` for .NET user secrets. `<random>` generates a key. Existing values are kept |
 | `run` | `folder` and PowerShell `command`, run in order every time |
 | `plugins` | `marketplaces`, `names` and the `folders` to install Claude Code plugins in |
-| `agents` | `name`, `folder`, Claude Code `args` and optional `env` variables. Each agent gets its own herdr tab |
+| `agents` | `name`, `folder`, Claude Code `args` and optional `env` variables. Each agent gets its own herdr tab. If herdr restores one without its `args`, `team` restarts it with them and keeps the conversation |
 
 ## Safety
 
